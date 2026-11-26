@@ -626,6 +626,10 @@ input[type=date]{min-width:0;max-width:100%;-webkit-appearance:none;appearance:n
       voceMenu('🧾', 'Bollette e prezzi', 'Inserisci le bollette Enel e Abbanoa: i prezzi si aggiornano', vistaBollette),
       voceMenu('📒', 'Registro spese', 'Spese ordinarie e straordinarie (divise tra i soci)', function () { vistaSpese(); })
     ]));
+    app.appendChild(h('div', { class: 'card' }, [
+      h('h2', { text: 'Documenti' }),
+      voceMenu('🗂️', 'Verbali delle riunioni', 'Carica il verbale redatto: va nella cartella dei documenti sul Drive condiviso', function () { vistaVerbali(); })
+    ]));
     app.appendChild(h('button', { type: 'button', class: 'big', text: 'Esci', onclick: esci }));
     chiama({ azione: 'direttivo_daverificare' }).then(function (j) {
       if (j.ok) conta.textContent = !j.letture.length ? 'Nessuna lettura da controllare' : j.letture.length === 1 ? '1 lettura di un socio da controllare' : j.letture.length + ' letture dei soci da controllare';
@@ -1440,6 +1444,124 @@ input[type=date]{min-width:0;max-width:100%;-webkit-appearance:none;appearance:n
       h('button', { class: 'big', type: 'button', style: 'margin-top:12px', text: '📎 Allega ricevuta o fattura (foto o PDF)', onclick: function () { fIn.click(); } }), fIn, statoF,
       h('label', { text: 'Note' }), note, esito, btn]));
     if (!interniAttuali) chiama({ azione: 'direttivo_spese' }).then(function (j) { if (j.ok) interniAttuali = j.interniAttuali; }).catch(function () { /* ok */ });
+  }
+
+  // ================================================================ verbali delle riunioni
+  /** Legge il file del verbale: PDF, Word e ODT come sono, le foto ridotte a JPEG. */
+  function leggiDocumento(file) {
+    var nome = file.name || 'verbale', est = (/\.([a-z0-9]+)$/i.exec(nome) || [])[1] || '';
+    var tipi = { pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', doc: 'application/msword', odt: 'application/vnd.oasis.opendocument.text' };
+    var mime = file.type || tipi[est.toLowerCase()] || '';
+    if (/^image\//.test(mime)) return window.Contatori.caricaFoto(file).then(function (f) { return { base64: f.base64, mime: 'image/jpeg', nome: nome.replace(/\.[^.]+$/, '') + '.jpg' }; });
+    if (!tipi[est.toLowerCase()] && Object.keys(tipi).map(function (k) { return tipi[k]; }).indexOf(mime) < 0) return Promise.reject(new Error('Formato non accettato: scegli un PDF, un documento Word/ODT o una foto.'));
+    if (file.size > 12 * 1024 * 1024) return Promise.reject(new Error('File troppo grande (massimo 12 MB).'));
+    return new Promise(function (ok, ko) {
+      var fr = new FileReader();
+      fr.onload = function () { ok({ base64: String(fr.result).split(',')[1], mime: mime || tipi[est.toLowerCase()], nome: nome }); };
+      fr.onerror = function () { ko(new Error('File non leggibile.')); };
+      fr.readAsDataURL(file);
+    });
+  }
+
+  function vistaVerbali() {
+    svuota(app); app.appendChild(caricamento('Carico i verbali…'));
+    chiama({ azione: 'direttivo_verbali' }).then(function (j) {
+      svuota(app); app.appendChild(indietro(vistaMenu));
+      if (!j.ok) { app.appendChild(h('div', { class: 'card' }, [msg('err', j.errore || 'Errore')])); return; }
+      app.appendChild(h('button', { class: 'pri big', type: 'button', text: '＋ Carica un verbale', onclick: function () { vistaNuovoVerbale(j); } }));
+      // cartella di destinazione
+      var c = j.cartella, boxC = h('div');
+      function disegnaCartella(modifica) {
+        svuota(boxC);
+        if (c && c.impostata && !modifica) {
+          boxC.appendChild(h('p', { class: 'mut' }, ['I verbali vanno nella cartella ', h('a', { href: c.link, target: '_blank', rel: 'noopener', class: 'link-foto', text: c.nome }), ', divisi per anno. ',
+            h('button', { type: 'button', class: 'piccolo', text: 'Cambia cartella', onclick: function () { disegnaCartella(true); } })]));
+          return;
+        }
+        var inp = h('input', { type: 'text', placeholder: 'https://drive.google.com/drive/folders/…' }), es = h('div');
+        boxC.appendChild(h('p', { class: 'mut', text: (c && !c.impostata ? 'Per ora i verbali vanno nella cartella "' + c.nome + '" del Drive di chi gestisce il foglio. ' : '') +
+          'Per metterli con gli altri documenti, incolla il link della cartella del Drive condiviso (su Drive: tasto destro sulla cartella → Condividi → Copia link). La cartella deve essere condivisa in modifica con l\'account che gestisce il foglio.' }));
+        boxC.appendChild(inp); boxC.appendChild(es);
+        boxC.appendChild(h('button', { type: 'button', class: 'big', text: 'Usa questa cartella', onclick: function () {
+          svuota(es); es.appendChild(h('p', {}, [h('span', { class: 'spin' }), 'Controllo la cartella…']));
+          chiama({ azione: 'direttivo_verbali_cartella', cartella: inp.value }).then(function (r) {
+            svuota(es);
+            if (!r.ok) { es.appendChild(msg('err', r.errore)); return; }
+            c = r.cartella; disegnaCartella(false);
+          }).catch(function (e) { svuota(es); es.appendChild(msg('err', e.message)); });
+        } }));
+        if (c && c.impostata) boxC.appendChild(h('button', { type: 'button', class: 'piccolo', text: 'Annulla', onclick: function () { disegnaCartella(false); } }));
+      }
+      disegnaCartella(false);
+      // elenco per anno
+      var card = h('div', { class: 'card' }, [h('h2', { text: 'Verbali delle riunioni' }), boxC]);
+      if (!j.verbali.length) card.appendChild(h('p', { class: 'mut', text: 'Nessun verbale caricato.' }));
+      var anni = {};
+      j.verbali.forEach(function (v) { var a = (v.iso || '').slice(0, 4) || '—'; (anni[a] = anni[a] || []).push(v); });
+      Object.keys(anni).sort().reverse().forEach(function (a, i) {
+        var corpo = h('div');
+        anni[a].forEach(function (v) {
+          corpo.appendChild(h('div', { class: 'periodo-ut', style: 'margin:8px 0' }, [
+            h('strong', { text: v.data + ' · ' + v.tipo }),
+            v.oggetto ? h('div', { text: v.oggetto }) : null,
+            v.note ? h('div', { class: 'mut', text: v.note }) : null,
+            h('div', { class: 'row', style: 'margin-top:4px' }, [v.link ? h('a', { href: v.link, target: '_blank', rel: 'noopener', class: 'link-foto', text: '📄 Apri il verbale' }) : null,
+              h('span', { class: 'mut', text: ' caricato il ' + v.caricato })])
+          ]));
+        });
+        var det = h('details', i === 0 ? { open: true } : {}, [h('summary', { text: a + ' (' + anni[a].length + ')' }), corpo]);
+        card.appendChild(det);
+      });
+      app.appendChild(card);
+    }).catch(function (e) { svuota(app); app.appendChild(indietro(vistaMenu)); app.appendChild(h('div', { class: 'card' }, [msg('err', e.message)])); });
+  }
+
+  function vistaNuovoVerbale(info) {
+    svuota(app); app.appendChild(indietro(vistaVerbali));
+    var file = null;
+    var data = h('input', { type: 'date', max: oggiIso() });
+    var tipo = h('select', {}, (info.tipi || ['Consiglio direttivo', 'Assemblea dei soci', 'Altro']).map(function (t) { return h('option', { value: t, text: t }); }));
+    var ogg = h('input', { type: 'text', placeholder: 'Es. approvazione bilancio, lavori depuratore…', maxlength: '200' });
+    var note = h('input', { type: 'text', placeholder: 'Facoltativo' });
+    var statoF = h('div'), esito = h('div');
+    var fIn = h('input', { type: 'file', accept: 'application/pdf,.pdf,.doc,.docx,.odt,image/*', class: 'hide', onchange: function () {
+      if (!fIn.files[0]) return;
+      svuota(statoF); statoF.appendChild(h('p', {}, [h('span', { class: 'spin' }), 'Preparo il file…']));
+      leggiDocumento(fIn.files[0]).then(function (x) { file = x; svuota(statoF); statoF.appendChild(msg('ok', 'File scelto: ' + x.nome)); })
+        .catch(function (e) { file = null; svuota(statoF); statoF.appendChild(msg('err', e.message)); });
+    } });
+    var btn = h('button', { class: 'pri big', type: 'button', style: 'margin-top:14px', text: 'Carica il verbale', onclick: function () { invia(false); } });
+    function invia(forza) {
+      svuota(esito);
+      if (!data.value) { esito.appendChild(msg('err', 'Indica la data della riunione.')); return; }
+      if (!file) { esito.appendChild(msg('err', 'Scegli il file del verbale.')); return; }
+      btn.disabled = true; btn.textContent = 'Caricamento…';
+      chiama({ azione: 'direttivo_verbale_salva', data: data.value, tipo: tipo.value, oggetto: ogg.value.trim(), note: note.value.trim(), forza: forza,
+        file_base64: file.base64, file_mime: file.mime, file_nome: file.nome }).then(function (j) {
+        btn.disabled = false; btn.textContent = 'Carica il verbale';
+        if (!j.ok) {
+          esito.appendChild(msg('err', j.errore || 'Errore'));
+          if (j.doppione) esito.appendChild(h('div', { class: 'row' }, [j.link ? h('a', { href: j.link, target: '_blank', rel: 'noopener', class: 'link-foto', text: '📄 Apri quello già caricato' }) : null,
+            h('button', { type: 'button', class: 'piccolo', text: 'Caricalo comunque', onclick: function () { invia(true); } })]));
+          return;
+        }
+        svuota(app); app.appendChild(indietro(vistaVerbali));
+        app.appendChild(h('div', { class: 'card successo' }, [h('h2', { text: 'Verbale caricato' }),
+          h('p', { text: j.nome }),
+          h('p', { class: 'mut' }, ['Salvato nella cartella ', h('a', { href: j.cartella.link, target: '_blank', rel: 'noopener', class: 'link-foto', text: j.cartella.nome }), '.']),
+          j.impostata ? null : h('p', { class: 'mut', text: 'Attenzione: non è ancora indicata la cartella del Drive condiviso. Impostala dalla pagina Verbali e sposta questo file con gli altri documenti.' }),
+          h('a', { href: j.link, target: '_blank', rel: 'noopener', class: 'big', style: 'display:block;text-align:center', text: '📄 Apri il verbale' }),
+          h('button', { class: 'pri big', type: 'button', text: 'Torna ai verbali', onclick: vistaVerbali })]));
+      }).catch(function (e) { btn.disabled = false; btn.textContent = 'Carica il verbale'; esito.appendChild(msg('err', e.message)); });
+    }
+    app.appendChild(h('div', { class: 'card' }, [
+      h('h2', { text: 'Carica un verbale' }),
+      h('p', { class: 'mut', text: 'Il file va nella cartella dei verbali, nella sottocartella dell\'anno, con un nome tipo "2026-11-20 – Verbale Consiglio direttivo – oggetto".' }),
+      h('label', { text: 'Data della riunione' }), data,
+      h('label', { text: 'Tipo di riunione' }), tipo,
+      h('label', { text: 'Oggetto / argomenti' }), ogg,
+      h('button', { class: 'big', type: 'button', style: 'margin-top:12px', text: '📎 Scegli il file (PDF, Word, ODT o foto)', onclick: function () { fIn.click(); } }), fIn, statoF,
+      h('label', { text: 'Note' }), note, esito, btn]));
   }
 
   // Chi ha pagato una spesa straordinaria, interno per interno
