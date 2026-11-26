@@ -1463,6 +1463,22 @@ input[type=date]{min-width:0;max-width:100%;-webkit-appearance:none;appearance:n
     });
   }
 
+  function interruttoreVisibile(v) {
+    var box = h('div', { class: 'row', style: 'margin-top:4px' });
+    function disegna() {
+      svuota(box);
+      box.appendChild(h('span', { class: 'stato ' + (v.visibile ? 'ok' : ''), text: v.visibile ? '👁 Visibile ai soci' : '🔒 Solo direttivo' }));
+      box.appendChild(h('button', { type: 'button', class: 'piccolo', text: v.visibile ? 'Nascondi ai soci' : 'Mostra ai soci', onclick: function () {
+        var btn = this; btn.disabled = true;
+        chiama({ azione: 'direttivo_verbale_visibile', riga: v.riga, visibile: !v.visibile }).then(function (r) {
+          if (r.ok) v.visibile = r.visibile; disegna();
+        }).catch(function () { btn.disabled = false; });
+      } }));
+    }
+    disegna();
+    return box;
+  }
+
   function vistaVerbali() {
     svuota(app); app.appendChild(caricamento('Carico i verbali…'));
     chiama({ azione: 'direttivo_verbali' }).then(function (j) {
@@ -1506,7 +1522,8 @@ input[type=date]{min-width:0;max-width:100%;-webkit-appearance:none;appearance:n
             v.oggetto ? h('div', { text: v.oggetto }) : null,
             v.note ? h('div', { class: 'mut', text: v.note }) : null,
             h('div', { class: 'row', style: 'margin-top:4px' }, [v.link ? h('a', { href: v.link, target: '_blank', rel: 'noopener', class: 'link-foto', text: '📄 Apri il verbale' }) : null,
-              h('span', { class: 'mut', text: ' caricato il ' + v.caricato })])
+              h('span', { class: 'mut', text: ' caricato il ' + v.caricato })]),
+            interruttoreVisibile(v)
           ]));
         });
         var det = h('details', i === 0 ? { open: true } : {}, [h('summary', { text: a + ' (' + anni[a].length + ')' }), corpo]);
@@ -1523,6 +1540,7 @@ input[type=date]{min-width:0;max-width:100%;-webkit-appearance:none;appearance:n
     var tipo = h('select', {}, (info.tipi || ['Consiglio direttivo', 'Assemblea dei soci', 'Altro']).map(function (t) { return h('option', { value: t, text: t }); }));
     var ogg = h('input', { type: 'text', placeholder: 'Es. approvazione bilancio, lavori depuratore…', maxlength: '200' });
     var note = h('input', { type: 'text', placeholder: 'Facoltativo' });
+    var visib = h('input', { type: 'checkbox', checked: true });
     var statoF = h('div'), esito = h('div');
     var fIn = h('input', { type: 'file', accept: 'application/pdf,.pdf,.doc,.docx,.odt,image/*', class: 'hide', onchange: function () {
       if (!fIn.files[0]) return;
@@ -1536,7 +1554,7 @@ input[type=date]{min-width:0;max-width:100%;-webkit-appearance:none;appearance:n
       if (!data.value) { esito.appendChild(msg('err', 'Indica la data della riunione.')); return; }
       if (!file) { esito.appendChild(msg('err', 'Scegli il file del verbale.')); return; }
       btn.disabled = true; btn.textContent = 'Caricamento…';
-      chiama({ azione: 'direttivo_verbale_salva', data: data.value, tipo: tipo.value, oggetto: ogg.value.trim(), note: note.value.trim(), forza: forza,
+      chiama({ azione: 'direttivo_verbale_salva', data: data.value, tipo: tipo.value, oggetto: ogg.value.trim(), note: note.value.trim(), forza: forza, visibile: visib.checked,
         file_base64: file.base64, file_mime: file.mime, file_nome: file.nome }).then(function (j) {
         btn.disabled = false; btn.textContent = 'Carica il verbale';
         if (!j.ok) {
@@ -1561,7 +1579,9 @@ input[type=date]{min-width:0;max-width:100%;-webkit-appearance:none;appearance:n
       h('label', { text: 'Tipo di riunione' }), tipo,
       h('label', { text: 'Oggetto / argomenti' }), ogg,
       h('button', { class: 'big', type: 'button', style: 'margin-top:12px', text: '📎 Scegli il file (PDF, Word, ODT o foto)', onclick: function () { fIn.click(); } }), fIn, statoF,
-      h('label', { text: 'Note' }), note, esito, btn]));
+      h('label', { text: 'Note' }), note,
+      h('label', { class: 'scelta', style: 'display:flex!important;margin-top:10px' }, [visib, ' Visibile ai soci in "La mia situazione"']),
+      esito, btn]));
   }
 
   // Chi ha pagato una spesa straordinaria, interno per interno
