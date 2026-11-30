@@ -1549,22 +1549,28 @@ input[type=date]{min-width:0;max-width:100%;-webkit-appearance:none;appearance:n
         .catch(function (e) { file = null; svuota(statoF); statoF.appendChild(msg('err', e.message)); });
     } });
     var btn = h('button', { class: 'pri big', type: 'button', style: 'margin-top:14px', text: 'Carica il verbale', onclick: function () { invia(false); } });
-    function invia(forza) {
+    function invia(forza, sostituisci) {
       svuota(esito);
       if (!data.value) { esito.appendChild(msg('err', 'Indica la data della riunione.')); return; }
       if (!file) { esito.appendChild(msg('err', 'Scegli il file del verbale.')); return; }
       btn.disabled = true; btn.textContent = 'Caricamento…';
-      chiama({ azione: 'direttivo_verbale_salva', data: data.value, tipo: tipo.value, oggetto: ogg.value.trim(), note: note.value.trim(), forza: forza, visibile: visib.checked,
+      chiama({ azione: 'direttivo_verbale_salva', data: data.value, tipo: tipo.value, oggetto: ogg.value.trim(), note: note.value.trim(), forza: forza, sostituisci: !!sostituisci, visibile: visib.checked,
         file_base64: file.base64, file_mime: file.mime, file_nome: file.nome }).then(function (j) {
         btn.disabled = false; btn.textContent = 'Carica il verbale';
         if (!j.ok) {
           esito.appendChild(msg('err', j.errore || 'Errore'));
+          if (j.stessoNome) esito.appendChild(h('div', { class: 'row', style: 'margin-top:6px' }, [
+            j.link ? h('a', { href: j.link, target: '_blank', rel: 'noopener', class: 'link-foto', text: '📄 Apri quello esistente' }) : null,
+            h('button', { type: 'button', class: 'piccolo', text: '🔁 Sì, sostituiscilo', onclick: function () { invia(forza, true); } }),
+            h('button', { type: 'button', class: 'piccolo', text: 'No, cambio i dati', onclick: function () { svuota(esito); ogg.focus(); } })]));
+          if (j.stessoNome) esito.appendChild(h('p', { class: 'mut', text: 'Sostituendolo, la versione vecchia va nel cestino di Drive (si recupera entro 30 giorni). Per tenerli entrambi cambia l\'oggetto.' }));
           if (j.doppione) esito.appendChild(h('div', { class: 'row' }, [j.link ? h('a', { href: j.link, target: '_blank', rel: 'noopener', class: 'link-foto', text: '📄 Apri quello già caricato' }) : null,
             h('button', { type: 'button', class: 'piccolo', text: 'Caricalo comunque', onclick: function () { invia(true); } })]));
           return;
         }
         svuota(app); app.appendChild(indietro(vistaVerbali));
-        app.appendChild(h('div', { class: 'card successo' }, [h('h2', { text: 'Verbale caricato' }),
+        app.appendChild(h('div', { class: 'card successo' }, [h('h2', { text: j.sostituito ? 'Verbale sostituito' : 'Verbale caricato' }),
+          j.sostituito ? h('p', { class: 'mut', text: 'La versione precedente è nel cestino di Drive.' }) : null,
           h('p', { text: j.nome }),
           h('p', { class: 'mut' }, ['Salvato nella cartella ', h('a', { href: j.cartella.link, target: '_blank', rel: 'noopener', class: 'link-foto', text: j.cartella.nome }), '.']),
           j.impostata ? null : h('p', { class: 'mut', text: 'Attenzione: non è ancora indicata la cartella del Drive condiviso. Impostala dalla pagina Verbali e sposta questo file con gli altri documenti.' }),
